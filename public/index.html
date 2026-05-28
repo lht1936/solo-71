@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Port Watcher - macOS 端口监控</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0a0a0f;--surface:#12121a;--surface2:#1a1a26;--surface3:#222230;
+  --border:#2a2a3a;--border-light:#3a3a4a;
+  --text:#e8e8f0;--text2:#a0a0b8;--text3:#6a6a82;
+  --accent:#6366f1;--accent-light:#818cf8;--accent-bg:rgba(99,102,241,.12);
+  --green:#22c55e;--green-bg:rgba(34,197,94,.12);
+  --red:#ef4444;--red-bg:rgba(239,68,68,.12);
+  --orange:#f59e0b;--orange-bg:rgba(245,158,11,.12);
+  --yellow:#eab308;--yellow-bg:rgba(234,179,8,.12);
+  --cyan:#06b6d4;--cyan-bg:rgba(6,182,212,.12);
+  --radius:12px;--radius-sm:8px;
+  --shadow:0 4px 24px rgba(0,0,0,.4);
+}
+html{font-size:14px}
+body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Helvetica Neue',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
+.app{display:flex;height:100vh}
+
+.sidebar{width:260px;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0}
+.sidebar-header{padding:20px;border-bottom:1px solid var(--border)}
+.sidebar-header h1{font-size:1.15rem;font-weight:700;display:flex;align-items:center;gap:8px}
+.sidebar-header h1 .dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.sidebar-header p{font-size:.78rem;color:var(--text3);margin-top:4px}
+
+.nav{padding:12px;display:flex;flex-direction:column;gap:2px;flex:1}
+.nav-item{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:var(--radius-sm);cursor:pointer;transition:all .15s;color:var(--text2);font-size:.88rem;font-weight:500;border:none;background:none;width:100%;text-align:left}
+.nav-item:hover{background:var(--surface2);color:var(--text)}
+.nav-item.active{background:var(--accent-bg);color:var(--accent-light)}
+.nav-item svg{width:18px;height:18px;flex-shrink:0}
+.nav-item .badge{margin-left:auto;background:var(--surface3);color:var(--text3);font-size:.7rem;padding:2px 8px;border-radius:10px;font-weight:600}
+.nav-item.active .badge{background:var(--accent-bg);color:var(--accent-light)}
+
+.fav-section{padding:12px;border-top:1px solid var(--border);flex:1;overflow-y:auto}
+.fav-section h3{font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--text3);padding:0 14px 8px;font-weight:600}
+.fav-item{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:var(--radius-sm);cursor:pointer;transition:all .15s;color:var(--text2);font-size:.84rem}
+.fav-item:hover{background:var(--surface2);color:var(--text)}
+.fav-item .port-num{font-family:'SF Mono',Monaco,monospace;color:var(--cyan);font-weight:600;font-size:.82rem}
+.fav-item .fav-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fav-item .remove-fav{opacity:0;color:var(--text3);cursor:pointer;transition:all .15s;background:none;border:none;padding:2px}
+.fav-item:hover .remove-fav{opacity:1}
+.fav-item .remove-fav:hover{color:var(--red)}
+
+.main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+
+.toolbar{display:flex;align-items:center;gap:12px;padding:16px 24px;border-bottom:1px solid var(--border);background:var(--surface)}
+.search-box{position:relative;flex:1;max-width:420px}
+.search-box input{width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:9px 14px 9px 38px;color:var(--text);font-size:.88rem;outline:none;transition:border .2s}
+.search-box input::placeholder{color:var(--text3)}
+.search-box input:focus{border-color:var(--accent)}
+.search-box svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text3);width:16px;height:16px}
+.toolbar-actions{display:flex;gap:8px;margin-left:auto}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:var(--radius-sm);font-size:.84rem;font-weight:600;cursor:pointer;transition:all .15s;border:1px solid var(--border);background:var(--surface2);color:var(--text2)}
+.btn:hover{background:var(--surface3);color:var(--text);border-color:var(--border-light)}
+.btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn-primary:hover{background:var(--accent-light);border-color:var(--accent-light)}
+.btn-danger{background:var(--red-bg);color:var(--red);border-color:rgba(239,68,68,.25)}
+.btn-danger:hover{background:rgba(239,68,68,.2);border-color:var(--red)}
+.btn svg{width:14px;height:14px}
+
+.stats-bar{display:flex;gap:20px;padding:12px 24px;background:var(--surface);border-bottom:1px solid var(--border);font-size:.78rem;color:var(--text3)}
+.stat{display:flex;align-items:center;gap:6px}
+.stat-val{color:var(--text);font-weight:700;font-family:'SF Mono',Monaco,monospace}
+
+.table-wrap{flex:1;overflow-y:auto;padding:0}
+table{width:100%;border-collapse:collapse}
+thead{position:sticky;top:0;z-index:5}
+th{padding:10px 16px;text-align:left;font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);font-weight:600;background:var(--surface);border-bottom:1px solid var(--border);cursor:pointer;user-select:none;white-space:nowrap}
+th:hover{color:var(--text2)}
+th .sort-arrow{margin-left:4px;font-size:.65rem}
+td{padding:10px 16px;font-size:.84rem;border-bottom:1px solid rgba(42,42,58,.4);vertical-align:middle}
+tr{transition:background .1s}
+tr:hover{background:var(--surface2)}
+
+.port-cell{font-family:'SF Mono',Monaco,monospace;font-weight:700;font-size:.88rem;color:var(--cyan)}
+.proto-badge{font-size:.68rem;padding:2px 8px;border-radius:4px;font-weight:600;text-transform:uppercase}
+.proto-badge.ipv4{background:var(--green-bg);color:var(--green)}
+.proto-badge.ipv6{background:var(--orange-bg);color:var(--orange)}
+.process-name{font-weight:600;color:var(--text)}
+.pid-cell{font-family:'SF Mono',Monaco,monospace;color:var(--text2);font-size:.82rem}
+.user-cell{color:var(--text2);font-size:.82rem}
+.cpu-cell,.mem-cell{font-family:'SF Mono',Monaco,monospace;font-size:.82rem}
+.sign-badge{font-size:.7rem;padding:3px 10px;border-radius:20px;font-weight:600;display:inline-flex;align-items:center;gap:4px}
+.sign-badge.signed{background:var(--green-bg);color:var(--green)}
+.sign-badge.unsigned{background:var(--red-bg);color:var(--red)}
+.sign-badge.unknown{background:var(--surface3);color:var(--text3)}
+
+.action-btns{display:flex;gap:6px}
+.action-btn{padding:5px 10px;border-radius:6px;font-size:.75rem;font-weight:600;cursor:pointer;transition:all .15s;border:1px solid var(--border);background:var(--surface2);color:var(--text2);display:inline-flex;align-items:center;gap:4px}
+.action-btn:hover{background:var(--surface3);color:var(--text)}
+.action-btn.kill{border-color:rgba(239,68,68,.25);color:var(--red);background:var(--red-bg)}
+.action-btn.kill:hover{background:rgba(239,68,68,.2)}
+.action-btn.fav{border-color:rgba(234,179,8,.25);color:var(--yellow);background:var(--yellow-bg)}
+.action-btn.fav:hover{background:rgba(234,179,8,.2)}
+.action-btn.fav.is-fav{color:var(--yellow);background:var(--yellow-bg)}
+.action-btn.info{border-color:rgba(99,102,241,.25);color:var(--accent-light);background:var(--accent-bg)}
+.action-btn.info:hover{background:rgba(99,102,241,.2)}
+
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);z-index:100;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .2s}
+.modal-overlay.show{opacity:1;pointer-events:auto}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:16px;width:560px;max-height:80vh;overflow-y:auto;box-shadow:var(--shadow);transform:translateY(10px);transition:transform .2s}
+.modal-overlay.show .modal{transform:translateY(0)}
+.modal-header{display:flex;align-items:center;justify-content:space-between;padding:20px 24px;border-bottom:1px solid var(--border)}
+.modal-header h2{font-size:1rem;font-weight:700}
+.modal-close{background:none;border:none;color:var(--text3);cursor:pointer;padding:4px;border-radius:6px;transition:all .15s}
+.modal-close:hover{background:var(--surface3);color:var(--text)}
+.modal-body{padding:24px}
+.detail-row{display:flex;padding:10px 0;border-bottom:1px solid rgba(42,42,58,.3)}
+.detail-row:last-child{border-bottom:none}
+.detail-label{width:130px;color:var(--text3);font-size:.82rem;font-weight:500;flex-shrink:0}
+.detail-value{color:var(--text);font-size:.84rem;word-break:break-all;font-family:'SF Mono',Monaco,monospace}
+
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:80px 40px;color:var(--text3)}
+.empty-state svg{width:48px;height:48px;margin-bottom:16px;opacity:.4}
+.empty-state h3{font-size:1rem;color:var(--text2);margin-bottom:4px}
+.empty-state p{font-size:.84rem}
+
+.loading{display:flex;align-items:center;justify-content:center;padding:40px;gap:8px;color:var(--text3)}
+.spinner{width:20px;height:20px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.confirm-dialog .modal{width:400px}
+.confirm-dialog .modal-body{text-align:center;padding:32px 24px}
+.confirm-dialog .modal-body h3{font-size:1rem;margin-bottom:8px}
+.confirm-dialog .modal-body p{color:var(--text2);font-size:.88rem;margin-bottom:20px}
+.confirm-dialog .modal-body .btn-row{display:flex;gap:10px;justify-content:center}
+
+.toast-container{position:fixed;top:20px;right:20px;z-index:200;display:flex;flex-direction:column;gap:8px}
+.toast{padding:12px 20px;border-radius:var(--radius-sm);font-size:.84rem;font-weight:500;box-shadow:var(--shadow);animation:slideIn .2s;max-width:360px;display:flex;align-items:center;gap:8px}
+.toast.success{background:var(--green-bg);color:var(--green);border:1px solid rgba(34,197,94,.25)}
+.toast.error{background:var(--red-bg);color:var(--red);border:1px solid rgba(239,68,68,.25)}
+.toast.info{background:var(--accent-bg);color:var(--accent-light);border:1px solid rgba(99,102,241,.25)}
+@keyframes slideIn{from{transform:translateX(20px);opacity:0}to{transform:translateX(0);opacity:1}}
+
+.add-fav-modal .modal{width:380px}
+.add-fav-modal .form-group{margin-bottom:16px}
+.add-fav-modal label{display:block;font-size:.78rem;color:var(--text3);margin-bottom:6px;font-weight:500}
+.add-fav-modal input{width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:9px 14px;color:var(--text);font-size:.88rem;outline:none}
+.add-fav-modal input:focus{border-color:var(--accent)}
+.add-fav-modal .btn-row{display:flex;gap:10px;justify-content:flex-end}
+
+::-webkit-scrollbar{width:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--border-light)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <h1><span class="dot"></span> Port Watcher</h1>
+      <p>macOS 端口监控工具</p>
+    </div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="all">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+        全部端口
+        <span class="badge" id="total-badge">0</span>
+      </button>
+      <button class="nav-item" data-view="favorites">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        收藏端口
+        <span class="badge" id="fav-badge">0</span>
+      </button>
+    </nav>
+    <div class="fav-section" id="fav-quick-list">
+      <h3>快捷收藏</h3>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="toolbar">
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        <input type="text" id="search-input" placeholder="搜索端口、进程名、PID...">
+      </div>
+      <div class="toolbar-actions">
+        <button class="btn" id="refresh-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          刷新
+        </button>
+      </div>
+    </div>
+
+    <div class="stats-bar">
+      <div class="stat">监听端口 <span class="stat-val" id="stat-ports">0</span></div>
+      <div class="stat">活跃进程 <span class="stat-val" id="stat-processes">0</span></div>
+      <div class="stat">已签名 <span class="stat-val" id="stat-signed">0</span></div>
+      <div class="stat">未签名 <span class="stat-val" id="stat-unsigned">0</span></div>
+      <div class="stat" style="margin-left:auto">上次刷新 <span class="stat-val" id="stat-time">--</span></div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th data-sort="port">端口 <span class="sort-arrow">↕</span></th>
+            <th data-sort="proto">协议</th>
+            <th data-sort="command">进程名 <span class="sort-arrow">↕</span></th>
+            <th data-sort="pid">PID <span class="sort-arrow">↕</span></th>
+            <th data-sort="user">用户</th>
+            <th data-sort="cpu">CPU%</th>
+            <th data-sort="mem">MEM%</th>
+            <th>签名</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="ports-tbody"></tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<div class="modal-overlay" id="detail-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="detail-title">进程详情</h2>
+      <button class="modal-close" onclick="closeModal('detail-modal')">✕</button>
+    </div>
+    <div class="modal-body" id="detail-body"></div>
+  </div>
+</div>
+
+<div class="modal-overlay confirm-dialog" id="kill-modal">
+  <div class="modal">
+    <div class="modal-body">
+      <h3>确认终止进程？</h3>
+      <p id="kill-msg">确定要终止该进程吗？</p>
+      <div class="btn-row">
+        <button class="btn" onclick="closeModal('kill-modal')">取消</button>
+        <button class="btn btn-danger" id="kill-confirm-btn">强制终止</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay add-fav-modal" id="fav-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>添加收藏</h2>
+      <button class="modal-close" onclick="closeModal('fav-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>端口号</label>
+        <input type="number" id="fav-port-input" placeholder="如 8080">
+      </div>
+      <div class="form-group">
+        <label>备注名称</label>
+        <input type="text" id="fav-name-input" placeholder="如：开发服务器">
+      </div>
+      <div class="btn-row">
+        <button class="btn" onclick="closeModal('fav-modal')">取消</button>
+        <button class="btn btn-primary" id="fav-confirm-btn">添加收藏</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toast-container"></div>
+
+<script>
+const state = {
+  ports: [],
+  favorites: [],
+  currentView: 'all',
+  sortField: 'port',
+  sortAsc: true,
+  searchQuery: '',
+  signingCache: {}
+};
+
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+
+function formatTime(ts) {
+  const d = new Date(ts);
+  return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function showToast(msg, type = 'info') {
+  const container = $('#toast-container');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.textContent = msg;
+  container.appendChild(toast);
+  setTimeout(() => { toast.style.opacity = '0'; toast.style.transform = 'translateX(20px)'; setTimeout(() => toast.remove(), 200); }, 3000);
+}
+
+function openModal(id) {
+  document.getElementById(id).classList.add('show');
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('show');
+}
+
+async function fetchPorts() {
+  try {
+    const res = await fetch('/api/ports');
+    const data = await res.json();
+    state.ports = data.ports;
+    state.lastUpdate = data.timestamp;
+    renderAll();
+  } catch (e) {
+    showToast('获取端口数据失败', 'error');
+  }
+}
+
+async function fetchFavorites() {
+  try {
+    const res = await fetch('/api/favorites');
+    state.favorites = await res.json();
+    renderFavorites();
+  } catch (e) {}
+}
+
+async function fetchSigning(pid) {
+  if (state.signingCache[pid]) return state.signingCache[pid];
+  try {
+    const res = await fetch(`/api/ports/${pid}/signing`);
+    const data = await res.json();
+    state.signingCache[pid] = data;
+    return data;
+  } catch (e) {
+    return { signed: false, error: 'Fetch failed' };
+  }
+}
+
+async function killProcess(pid, signal = 'KILL') {
+  try {
+    const res = await fetch(`/api/kill/${pid}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ signal })
+    });
+    const data = await res.json();
+    if (data.success) {
+      showToast(`进程 ${pid} 已终止`, 'success');
+      setTimeout(fetchPorts, 500);
+    } else {
+      showToast(data.message, 'error');
+    }
+  } catch (e) {
+    showToast('终止进程失败', 'error');
+  }
+}
+
+async function addFavorite(port, name) {
+  try {
+    const res = await fetch('/api/favorites', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ port, name })
+    });
+    state.favorites = await res.json();
+    renderFavorites();
+    renderTable();
+    showToast(`端口 ${port} 已收藏`, 'success');
+  } catch (e) {
+    showToast('收藏失败', 'error');
+  }
+}
+
+async function removeFavorite(port) {
+  try {
+    const res = await fetch(`/api/favorites/${port}`, { method: 'DELETE' });
+    state.favorites = await res.json();
+    renderFavorites();
+    renderTable();
+    showToast(`已取消收藏端口 ${port}`, 'info');
+  } catch (e) {
+    showToast('取消收藏失败', 'error');
+  }
+}
+
+function isFavoritePort(port) {
+  return state.favorites.some(f => f.port === port);
+}
+
+function getFilteredPorts() {
+  let ports = [...state.ports];
+
+  if (state.currentView === 'favorites') {
+    const favPorts = state.favorites.map(f => f.port);
+    ports = ports.filter(p => favPorts.includes(p.port));
+  }
+
+  if (state.searchQuery) {
+    const q = state.searchQuery.toLowerCase();
+    ports = ports.filter(p =>
+      String(p.port).includes(q) ||
+      p.command.toLowerCase().includes(q) ||
+      String(p.pid).includes(q) ||
+      p.user.toLowerCase().includes(q) ||
+      (p.fullCommand && p.fullCommand.toLowerCase().includes(q))
+    );
+  }
+
+  ports.sort((a, b) => {
+    let va = a[state.sortField], vb = b[state.sortField];
+    if (typeof va === 'string') { va = va.toLowerCase(); vb = vb.toLowerCase(); }
+    if (va < vb) return state.sortAsc ? -1 : 1;
+    if (va > vb) return state.sortAsc ? 1 : -1;
+    return 0;
+  });
+
+  return ports;
+}
+
+function renderAll() {
+  renderTable();
+  renderStats();
+  renderFavorites();
+  loadSigningBadges();
+}
+
+function renderStats() {
+  const ports = state.ports;
+  const uniquePids = new Set(ports.map(p => p.pid));
+
+  $('#stat-ports').textContent = ports.length;
+  $('#stat-processes').textContent = uniquePids.size;
+  $('#total-badge').textContent = ports.length;
+  $('#stat-time').textContent = state.lastUpdate ? formatTime(state.lastUpdate) : '--';
+}
+
+function renderTable() {
+  const tbody = $('#ports-tbody');
+  const ports = getFilteredPorts();
+
+  if (ports.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="9"><div class="empty-state">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="M8 15h8M9 9h.01M15 9h.01"/></svg>
+      <h3>${state.currentView === 'favorites' ? '暂无收藏端口' : '暂无监听端口'}</h3>
+      <p>${state.currentView === 'favorites' ? '点击端口旁的星标添加收藏' : '尝试刷新获取最新数据'}</p>
+    </div></td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = ports.map(p => `
+    <tr data-pid="${p.pid}" data-port="${p.port}">
+      <td class="port-cell">${p.port}</td>
+      <td><span class="proto-badge ${p.proto.toLowerCase()}">${p.proto}</span></td>
+      <td class="process-name">${escapeHtml(p.command)}</td>
+      <td class="pid-cell">${p.pid}</td>
+      <td class="user-cell">${escapeHtml(p.user)}</td>
+      <td class="cpu-cell">${p.cpu}%</td>
+      <td class="mem-cell">${p.mem}%</td>
+      <td class="sign-cell" data-pid="${p.pid}"><span class="sign-badge unknown">加载中</span></td>
+      <td>
+        <div class="action-btns">
+          <button class="action-btn fav ${isFavoritePort(p.port) ? 'is-fav' : ''}" onclick="toggleFav(${p.port})" title="收藏">★</button>
+          <button class="action-btn info" onclick="showDetail(${p.pid})" title="详情">ℹ</button>
+          <button class="action-btn kill" onclick="confirmKill(${p.pid}, '${escapeHtml(p.command)}')" title="终止">✕</button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+async function loadSigningBadges() {
+  const cells = $$('.sign-cell[data-pid]');
+  for (const cell of cells) {
+    const pid = cell.dataset.pid;
+    const info = await fetchSigning(parseInt(pid));
+    const badge = cell.querySelector('.sign-badge');
+    if (!badge) continue;
+    if (info.signed) {
+      badge.className = 'sign-badge signed';
+      badge.textContent = '✓ 已签名';
+    } else if (info.error === 'Not signed') {
+      badge.className = 'sign-badge unsigned';
+      badge.textContent = '✕ 未签名';
+    } else {
+      badge.className = 'sign-badge unknown';
+      badge.textContent = '— 未知';
+    }
+  }
+
+  const signedCount = Object.values(state.signingCache).filter(s => s.signed).length;
+  const unsignedCount = Object.values(state.signingCache).filter(s => !s.signed).length;
+  $('#stat-signed').textContent = signedCount;
+  $('#stat-unsigned').textContent = unsignedCount;
+}
+
+function renderFavorites() {
+  const container = $('#fav-quick-list');
+  const favs = state.favorites;
+  $('#fav-badge').textContent = favs.length;
+
+  let html = '<h3>快捷收藏</h3>';
+  if (favs.length === 0) {
+    html += '<div style="padding:8px 14px;color:var(--text3);font-size:.8rem">暂无收藏</div>';
+  } else {
+    favs.forEach(f => {
+      const active = state.searchQuery === String(f.port);
+      html += `<div class="fav-item ${active ? 'active' : ''}" onclick="searchByPort(${f.port})">
+        <span class="port-num">${f.port}</span>
+        <span class="fav-name">${escapeHtml(f.name)}</span>
+        <button class="remove-fav" onclick="event.stopPropagation();removeFavorite(${f.port})">✕</button>
+      </div>`;
+    });
+  }
+  container.innerHTML = html;
+}
+
+function searchByPort(port) {
+  $('#search-input').value = String(port);
+  state.searchQuery = String(port);
+  renderTable();
+}
+
+function toggleFav(port) {
+  if (isFavoritePort(port)) {
+    removeFavorite(port);
+  } else {
+    $('#fav-port-input').value = port;
+    $('#fav-name-input').value = '';
+    openModal('fav-modal');
+  }
+}
+
+async function showDetail(pid) {
+  const port = state.ports.find(p => p.pid === pid);
+  if (!port) return;
+
+  const signing = await fetchSigning(pid);
+
+  let html = `
+    <div class="detail-row"><span class="detail-label">进程名</span><span class="detail-value">${escapeHtml(port.command)}</span></div>
+    <div class="detail-row"><span class="detail-label">PID</span><span class="detail-value">${port.pid}</span></div>
+    <div class="detail-row"><span class="detail-label">完整命令</span><span class="detail-value">${escapeHtml(port.fullCommand)}</span></div>
+    <div class="detail-row"><span class="detail-label">监听端口</span><span class="detail-value">${port.port}</span></div>
+    <div class="detail-row"><span class="detail-label">协议</span><span class="detail-value">${port.proto}</span></div>
+    <div class="detail-row"><span class="detail-label">绑定地址</span><span class="detail-value">${port.addr}</span></div>
+    <div class="detail-row"><span class="detail-label">用户</span><span class="detail-value">${escapeHtml(port.user)}</span></div>
+    <div class="detail-row"><span class="detail-label">父进程 PID</span><span class="detail-value">${port.ppid || '—'}</span></div>
+    <div class="detail-row"><span class="detail-label">CPU</span><span class="detail-value">${port.cpu}%</span></div>
+    <div class="detail-row"><span class="detail-label">内存</span><span class="detail-value">${port.mem}%</span></div>
+    <div class="detail-row"><span class="detail-label">运行时长</span><span class="detail-value">${port.elapsed || '—'}</span></div>
+    <div class="detail-row"><span class="detail-label">文件描述符</span><span class="detail-value">${port.fd}</span></div>
+  `;
+
+  html += `<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)"><div class="detail-row"><span class="detail-label">签名状态</span><span class="detail-value">${signing.signed ? '<span style="color:var(--green)">✓ 已签名</span>' : '<span style="color:var(--red)">✕ 未签名</span>'}</span></div>`;
+
+  if (signing.path) html += `<div class="detail-row"><span class="detail-label">可执行路径</span><span class="detail-value">${escapeHtml(signing.path)}</span></div>`;
+  if (signing.authority) html += `<div class="detail-row"><span class="detail-label">签名机构</span><span class="detail-value">${escapeHtml(signing.authority)}</span></div>`;
+  if (signing.identifier) html += `<div class="detail-row"><span class="detail-label">标识符</span><span class="detail-value">${escapeHtml(signing.identifier)}</span></div>`;
+  if (signing.teamIdentifier) html += `<div class="detail-row"><span class="detail-label">Team ID</span><span class="detail-value">${escapeHtml(signing.teamIdentifier)}</span></div>`;
+  if (signing.flags) html += `<div class="detail-row"><span class="detail-label">签名标志</span><span class="detail-value">${escapeHtml(signing.flags)}</span></div>`;
+  if (signing.runtime) html += `<div class="detail-row"><span class="detail-label">Runtime</span><span class="detail-value">${escapeHtml(signing.runtime)}</span></div>`;
+  if (signing.error) html += `<div class="detail-row"><span class="detail-label">错误</span><span class="detail-value" style="color:var(--red)">${escapeHtml(signing.error)}</span></div>`;
+
+  html += '</div>';
+
+  $('#detail-title').textContent = `${port.command} (PID: ${port.pid})`;
+  $('#detail-body').innerHTML = html;
+  openModal('detail-modal');
+}
+
+function confirmKill(pid, name) {
+  $('#kill-msg').textContent = `确定要终止进程 "${name}" (PID: ${pid}) 吗？该操作不可撤销。`;
+  $('#kill-confirm-btn').onclick = () => { killProcess(pid, 'KILL'); closeModal('kill-modal'); };
+  openModal('kill-modal');
+}
+
+$('#search-input').addEventListener('input', (e) => {
+  state.searchQuery = e.target.value;
+  renderTable();
+});
+
+$$('.nav-item').forEach(btn => {
+  btn.addEventListener('click', () => {
+    $$('.nav-item').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.currentView = btn.dataset.view;
+    renderTable();
+  });
+});
+
+$$('th[data-sort]').forEach(th => {
+  th.addEventListener('click', () => {
+    const field = th.dataset.sort;
+    if (state.sortField === field) {
+      state.sortAsc = !state.sortAsc;
+    } else {
+      state.sortField = field;
+      state.sortAsc = true;
+    }
+    $$('.sort-arrow').forEach(a => a.textContent = '↕');
+    th.querySelector('.sort-arrow').textContent = state.sortAsc ? '↑' : '↓';
+    renderTable();
+  });
+});
+
+$('#refresh-btn').addEventListener('click', () => {
+  state.signingCache = {};
+  fetchPorts();
+  showToast('正在刷新端口数据...', 'info');
+});
+
+$('#fav-confirm-btn').addEventListener('click', () => {
+  const port = parseInt($('#fav-port-input').value, 10);
+  const name = $('#fav-name-input').value.trim();
+  if (!port) { showToast('请输入端口号', 'error'); return; }
+  addFavorite(port, name || `Port ${port}`);
+  closeModal('fav-modal');
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    $$('.modal-overlay.show').forEach(m => m.classList.remove('show'));
+  }
+});
+
+document.querySelectorAll('.modal-overlay').forEach(overlay => {
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) overlay.classList.remove('show');
+  });
+});
+
+fetchPorts();
+fetchFavorites();
+
+setInterval(() => {
+  state.signingCache = {};
+  fetchPorts();
+}, 30000);
+</script>
+</body>
+</html>

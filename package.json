@@ -1,0 +1,13 @@
+{
+  "name": "port-watcher",
+  "version": "1.0.0",
+  "description": "macOS Port Monitor - List listening ports, processes, signing info, kill & favorites",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2"
+  }
+}
